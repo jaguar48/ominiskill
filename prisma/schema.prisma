@@ -1,0 +1,513 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum Role {
+  STUDENT
+  TEACHER
+  PARENT
+  ADMIN
+}
+
+enum AgeGroup {
+  TODDLER   // 3–5
+  KIDS      // 6–12
+  TEEN      // 13–17
+  ADULT     // 18+
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  PREMIUM
+}
+
+enum LessonStatus {
+  SCHEDULED
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+enum CourseCategory {
+  ENGLISH
+  PROGRAMMING
+  IELTS_PREP
+  BUSINESS_ENGLISH
+  KIDS_ENGLISH
+}
+
+enum ContentType {
+  VIDEO
+  QUIZ
+  READING
+  EXERCISE
+  LIVE_LESSON
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// USER
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id               String       @id @default(uuid())
+  email            String       @unique
+  passwordHash     String?
+  firstName        String
+  lastName         String
+  avatarUrl        String?
+  role             Role         @default(STUDENT)
+  ageGroup         AgeGroup?
+  provider         AuthProvider @default(LOCAL)
+  googleId         String?      @unique
+  isVerified       Boolean      @default(false)
+  isActive         Boolean      @default(true)
+  verifyToken      String?
+  verifyTokenExp   DateTime?
+  resetToken       String?
+  resetTokenExp    DateTime?
+  timezone         String       @default("UTC")
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  refreshTokens    RefreshToken[]
+  studentProfile   StudentProfile?
+  teacherProfile   TeacherProfile?
+  parentProfile    ParentProfile?
+  subscription     Subscription?
+  bookings         Booking[]
+  reviews          Review[]
+  gamification     Gamification?
+  certificates     Certificate[]
+  notifications    Notification[]
+  quizAttempts     QuizAttempt[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PROFILES
+// ─────────────────────────────────────────────────────────────────────────────
+
+model StudentProfile {
+  id            String    @id @default(uuid())
+  userId        String    @unique
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  englishLevel  String?
+  learningGoal  String?
+  parentId      String?
+  parent        ParentProfile? @relation(fields: [parentId], references: [id])
+  enrollments   Enrollment[]
+  progress      LessonProgress[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("student_profiles")
+}
+
+model TeacherProfile {
+  id              String          @id @default(uuid())
+  userId          String          @unique
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio             String?
+  specializations CourseCategory[]
+  languages       String[]        @default([])
+  hourlyRateUsd   Decimal         @default(0) @db.Decimal(8, 2)
+  rating          Float           @default(0)
+  totalReviews    Int             @default(0)
+  totalStudents   Int             @default(0)
+  isVerified      Boolean         @default(false)
+  availability    Json?
+  introVideoUrl   String?
+  sendbirdUserId  String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  courses              Course[]
+  lessons              Lesson[]
+  bookings             Booking[]
+  reviews              Review[]
+  materials            Material[]
+  earningTransactions  EarningTransaction[]
+
+  @@map("teacher_profiles")
+}
+
+model ParentProfile {
+  id        String           @id @default(uuid())
+  userId    String           @unique
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  children  StudentProfile[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@map("parent_profiles")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// COURSES & CONTENT
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Course {
+  id            String         @id @default(uuid())
+  title         String
+  description   String?
+  category      CourseCategory
+  ageGroup      AgeGroup
+  level         String
+  coverUrl      String?
+  durationHours Int            @default(0)
+  isPublished   Boolean        @default(false)
+  isFeatured    Boolean        @default(false)
+  teacherId     String?
+  teacher       TeacherProfile? @relation(fields: [teacherId], references: [id])
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  modules     CourseModule[]
+  enrollments Enrollment[]
+  lessons     Lesson[]
+  materials   Material[]
+
+  @@map("courses")
+}
+
+model CourseModule {
+  id        String         @id @default(uuid())
+  courseId  String
+  course    Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  title     String
+  position  Int
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  contents  CourseContent[]
+
+  @@map("course_modules")
+}
+
+model CourseContent {
+  id          String        @id @default(uuid())
+  moduleId    String
+  module      CourseModule  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  title       String
+  type        ContentType
+  body        Json?
+  position    Int
+  durationMin Int?
+  isPublished Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  progress      LessonProgress[]
+  quizAttempts  QuizAttempt[]
+
+  @@map("course_contents")
+}
+
+model Enrollment {
+  id          String         @id @default(uuid())
+  studentId   String
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  courseId    String
+  course      Course         @relation(fields: [courseId], references: [id])
+  enrolledAt  DateTime       @default(now())
+  completedAt DateTime?
+
+  @@unique([studentId, courseId])
+  @@map("enrollments")
+}
+
+model LessonProgress {
+  id          String         @id @default(uuid())
+  studentId   String
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  contentId   String
+  content     CourseContent  @relation(fields: [contentId], references: [id])
+  completed   Boolean        @default(false)
+  score       Float?
+  completedAt DateTime?
+  createdAt   DateTime       @default(now())
+
+  @@unique([studentId, contentId])
+  @@map("lesson_progress")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LESSONS & BOOKINGS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Lesson {
+  id           String         @id @default(uuid())
+  courseId     String?
+  course       Course?        @relation(fields: [courseId], references: [id])
+  teacherId    String
+  teacher      TeacherProfile @relation(fields: [teacherId], references: [id])
+  title        String
+  scheduledAt  DateTime
+  durationMin  Int            @default(50)
+  zoomLink     String?
+  status       LessonStatus   @default(SCHEDULED)
+  recordingUrl String?
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  bookings     Booking[]
+
+  @@map("lessons")
+}
+
+model Booking {
+  id           String        @id @default(uuid())
+  studentId    String
+  student      User          @relation(fields: [studentId], references: [id])
+  lessonId     String
+  lesson       Lesson        @relation(fields: [lessonId], references: [id])
+  teacherId    String
+  teacher      TeacherProfile @relation(fields: [teacherId], references: [id])
+  status       BookingStatus @default(PENDING)
+  cancelledAt  DateTime?
+  cancelReason String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  earningTransactions EarningTransaction[]
+
+  @@map("bookings")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SUBSCRIPTION (plan only — no payment processing yet)
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Subscription {
+  id        String           @id @default(uuid())
+  userId    String           @unique
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan      SubscriptionPlan @default(FREE)
+  expiresAt DateTime?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@map("subscriptions")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GAMIFICATION
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Gamification {
+  id           String    @id @default(uuid())
+  userId       String    @unique
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  xp           Int       @default(0)
+  level        Int       @default(1)
+  streak       Int       @default(0)
+  lastActiveAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  badges     UserBadge[]
+  xpHistory  XpTransaction[]
+
+  @@map("gamification")
+}
+
+model Badge {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  description String
+  icon        String
+  xpRequired  Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  userBadges  UserBadge[]
+
+  @@map("badges")
+}
+
+model UserBadge {
+  id             String       @id @default(uuid())
+  gamificationId String
+  gamification   Gamification @relation(fields: [gamificationId], references: [id], onDelete: Cascade)
+  badgeId        String
+  badge          Badge        @relation(fields: [badgeId], references: [id])
+  awardedAt      DateTime     @default(now())
+
+  @@unique([gamificationId, badgeId])
+  @@map("user_badges")
+}
+
+model XpTransaction {
+  id             String       @id @default(uuid())
+  gamificationId String
+  gamification   Gamification @relation(fields: [gamificationId], references: [id], onDelete: Cascade)
+  amount         Int
+  reason         String
+  createdAt      DateTime     @default(now())
+
+  @@map("xp_transactions")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REVIEWS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Review {
+  id        String         @id @default(uuid())
+  authorId  String
+  author    User           @relation(fields: [authorId], references: [id])
+  teacherId String
+  teacher   TeacherProfile @relation(fields: [teacherId], references: [id])
+  rating    Int
+  comment   String?
+  isPublic  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([authorId, teacherId])
+  @@map("reviews")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CERTIFICATES
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Certificate {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  courseTitle String
+  issuedAt    DateTime @default(now())
+  fileUrl     String?
+  verifyCode  String   @unique @default(uuid())
+
+  @@map("certificates")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NOTIFICATIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+
+  @@map("notifications")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MATERIALS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum MaterialType {
+  PDF
+  VIDEO
+  AUDIO
+  LINK
+  WORKSHEET
+  OTHER
+}
+
+model Material {
+  id          String       @id @default(uuid())
+  teacherId   String
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  courseId    String?
+  course      Course?      @relation(fields: [courseId], references: [id])
+  title       String
+  description String?
+  type        MaterialType
+  url         String
+  isPublic    Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("materials")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUIZ ATTEMPTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model QuizAttempt {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentId String
+  content   CourseContent @relation(fields: [contentId], references: [id])
+  answers   Json
+  score     Float
+  passed    Boolean
+  timeTaken Int?     // seconds
+  createdAt DateTime @default(now())
+
+  @@map("quiz_attempts")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// EARNINGS TRANSACTIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum EarningType {
+  LESSON_COMPLETED
+  BONUS
+  ADJUSTMENT
+  WITHDRAWAL
+}
+
+model EarningTransaction {
+  id          String      @id @default(uuid())
+  teacherId   String
+  teacher     TeacherProfile @relation(fields: [teacherId], references: [id])
+  bookingId   String?
+  booking     Booking?    @relation(fields: [bookingId], references: [id])
+  type        EarningType
+  amountUsd   Decimal     @db.Decimal(10, 2)
+  description String
+  createdAt   DateTime    @default(now())
+
+  @@map("earning_transactions")
+}
