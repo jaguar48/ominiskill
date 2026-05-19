@@ -74,4 +74,13 @@ export class BookingsController {
   ) {
     return this.bookingsService.getTeacherSchedule(userId, +page, +pageSize);
   }
+
+  @Get('lessons/:lessonId/join')
+  @ApiOperation({ summary: 'Get Daily.co room URL + token to join a lesson' })
+  joinLesson(
+    @Param('lessonId') lessonId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.bookingsService.joinLesson(lessonId, userId);
+  }
 }

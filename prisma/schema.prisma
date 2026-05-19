@@ -164,6 +164,7 @@ model TeacherProfile {
   reviews              Review[]
   materials            Material[]
   earningTransactions  EarningTransaction[]
+  verification         TeacherVerification?
 
   @@map("teacher_profiles")
 }
@@ -281,7 +282,7 @@ model Lesson {
   title        String
   scheduledAt  DateTime
   durationMin  Int            @default(50)
-  zoomLink     String?
+  roomUrl      String?  // Daily.co room URL
   status       LessonStatus   @default(SCHEDULED)
   recordingUrl String?
   notes        String?
@@ -510,4 +511,41 @@ model EarningTransaction {
   createdAt   DateTime    @default(now())
 
   @@map("earning_transactions")
+}
+
+model TeacherVerification {
+  id              String             @id @default(uuid())
+  teacherProfileId String            @unique
+  teacherProfile  TeacherProfile     @relation(fields: [teacherProfileId], references: [id], onDelete: Cascade)
+
+  status          VerificationStatus @default(PENDING)
+  
+  // Documents submitted by teacher
+  fullName        String
+  bio             String
+  teachingExp     Int                // years
+  certificates    String[]           @default([]) // file URLs
+  governmentId    String?            // file URL
+  demoVideoUrl    String?            // YouTube / upload URL
+  qualifications  String?            // free text
+  languages       String[]           @default([])
+  specializations String[]           @default([])
+  
+  // Admin review
+  reviewedBy      String?            // admin user id
+  reviewedAt      DateTime?
+  rejectionReason String?
+  adminNotes      String?
+
+  submittedAt     DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@map("teacher_verifications")
+}
+
+enum VerificationStatus {
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
 }

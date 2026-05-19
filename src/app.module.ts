@@ -17,6 +17,8 @@ import { ReviewsModule } from './reviews/reviews.module';
 import { CertificatesModule } from './certificates/certificates.module';
 import { AdminModule } from './admin/admin.module';
 import { SendbirdModule } from './sendbird/sendbird.module';
+import { LessonGatewayModule } from './lesson-gateway/lesson.gateway.module';
+import { TeacherVerificationModule } from './teacher-verification/teacher-verification.module';
 import { UploadModule } from './upload/upload.module';
 import { MaterialsModule } from './materials/materials.module';
 import { QuizModule } from './quiz/quiz.module';
@@ -43,6 +45,8 @@ import { EarningsModule } from './earnings/earnings.module';
     CertificatesModule,
     AdminModule,
     SendbirdModule,
+    TeacherVerificationModule,
+    LessonGatewayModule,
     UploadModule,
     MaterialsModule,
     QuizModule,

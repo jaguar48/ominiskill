@@ -5,12 +5,16 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { DailyService } from '../daily/daily.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 
 @Injectable()
 export class BookingsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly daily: DailyService,
+  ) {}
 
   async createBooking(studentUserId: string, dto: CreateBookingDto) {
     const teacher = await this.prisma.teacherProfile.findUnique({
@@ -24,8 +28,8 @@ export class BookingsService {
     if (scheduledAt <= new Date())
       throw new BadRequestException('Cannot schedule a lesson in the past');
 
-    // Check teacher has no conflict at that time
-    const conflict = await this.prisma.lesson.findFirst({
+    // Check teacher has no conflict
+    const teacherConflict = await this.prisma.lesson.findFirst({
       where: {
         teacherId: dto.teacherId,
         status: { in: ['SCHEDULED', 'LIVE'] },
@@ -35,8 +39,25 @@ export class BookingsService {
         },
       },
     });
-    if (conflict)
+    if (teacherConflict)
       throw new BadRequestException('Teacher is not available at this time');
+
+    // Check student doesn't already have a booking at this time
+    const studentConflict = await this.prisma.booking.findFirst({
+      where: {
+        studentId: studentUserId,
+        status: { not: 'CANCELLED' },
+        lesson: {
+          scheduledAt: {
+            gte: new Date(scheduledAt.getTime() - 60 * 60 * 1000),
+            lte: new Date(scheduledAt.getTime() + 60 * 60 * 1000),
+          },
+          status: { in: ['SCHEDULED', 'LIVE'] },
+        },
+      },
+    });
+    if (studentConflict)
+      throw new BadRequestException('You already have a lesson booked at this time');
 
     return this.prisma.$transaction(async (tx) => {
       const lesson = await tx.lesson.create({
@@ -48,6 +69,12 @@ export class BookingsService {
           durationMin: dto.durationMin ?? 50,
           status: 'SCHEDULED',
         },
+      });
+
+      const roomUrl = await this.daily.createRoom(lesson.id, scheduledAt, dto.durationMin ?? 50);
+      await tx.lesson.update({
+        where: { id: lesson.id },
+        data: { roomUrl },
       });
 
       const booking = await tx.booking.create({
@@ -82,8 +109,7 @@ export class BookingsService {
     if (booking.status === 'CANCELLED')
       throw new BadRequestException('Booking is already cancelled');
 
-    const hoursUntil =
-      (booking.lesson.scheduledAt.getTime() - Date.now()) / 3_600_000;
+    const hoursUntil = (booking.lesson.scheduledAt.getTime() - Date.now()) / 3_600_000;
     if (hoursUntil < 12)
       throw new BadRequestException('Cannot cancel within 12 hours of the lesson');
 
@@ -118,13 +144,11 @@ export class BookingsService {
         data: { status: 'COMPLETED' },
       });
 
-      // Increment teacher's total students if first time
       await tx.teacherProfile.update({
         where: { id: booking.teacherId },
         data: { totalStudents: { increment: 1 } },
       });
 
-      // Award student XP for completing a live lesson
       const student = await tx.user.findUnique({ where: { id: booking.studentId } });
       if (student) {
         await tx.gamification.update({
@@ -171,10 +195,10 @@ export class BookingsService {
     const skip = (page - 1) * pageSize;
     const [data, total] = await Promise.all([
       this.prisma.booking.findMany({
-        where: { teacherId: teacher.id },
+        where: { teacherId: teacher.id, status: { not: 'CANCELLED' } },
         skip,
         take: pageSize,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { lesson: { scheduledAt: 'asc' } },
         include: {
           lesson: true,
           student: {
@@ -182,7 +206,7 @@ export class BookingsService {
           },
         },
       }),
-      this.prisma.booking.count({ where: { teacherId: teacher.id } }),
+      this.prisma.booking.count({ where: { teacherId: teacher.id, status: { not: 'CANCELLED' } } }),
     ]);
     return { data, meta: { total, page, pageSize, totalPages: Math.ceil(total / pageSize) } };
   }
@@ -204,5 +228,46 @@ export class BookingsService {
         },
       },
     });
+  }
+
+  async joinLesson(lessonId: string, userId: string) {
+    const lesson = await this.prisma.lesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        teacher: { include: { user: true } },
+        bookings: { include: { student: true } },
+      },
+    });
+    if (!lesson) throw new NotFoundException('Lesson not found');
+
+    const isTeacher = lesson.teacher.userId === userId;
+    const isStudent = lesson.bookings.some(b => b.studentId === userId);
+    if (!isTeacher && !isStudent)
+      throw new ForbiddenException('Not authorized to join this lesson');
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const userName = `${user.firstName} ${user.lastName}`;
+    const roomName = `omniskill-${lessonId}`;
+
+    const token = await this.daily.createToken(roomName, userName, isTeacher);
+
+    if (isTeacher && lesson.status === 'SCHEDULED') {
+      await this.prisma.lesson.update({
+        where: { id: lessonId },
+        data: { status: 'LIVE' },
+      });
+    }
+
+    return {
+      roomUrl: lesson.roomUrl,
+      token,
+      isTeacher,
+      lesson: {
+        id: lesson.id,
+        title: lesson.title,
+        scheduledAt: lesson.scheduledAt,
+        durationMin: lesson.durationMin,
+      },
+    };
   }
 }

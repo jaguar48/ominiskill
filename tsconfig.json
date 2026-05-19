@@ -18,12 +18,25 @@
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false,
     "paths": {
-      "@common/*": ["src/common/*"],
-      "@config/*": ["src/config/*"],
-      "@auth/*": ["src/auth/*"],
-      "@users/*": ["src/users/*"],
-      "@mail/*": ["src/mail/*"],
-      "@prisma-service/*": ["src/prisma/*"]
-    }
+      "@common/*": [
+        "src/common/*"
+      ],
+      "@config/*": [
+        "src/config/*"
+      ],
+      "@auth/*": [
+        "src/auth/*"
+      ],
+      "@users/*": [
+        "src/users/*"
+      ],
+      "@mail/*": [
+        "src/mail/*"
+      ],
+      "@prisma-service/*": [
+        "src/prisma/*"
+      ]
+    },
+    "esModuleInterop": true
   }
 }
